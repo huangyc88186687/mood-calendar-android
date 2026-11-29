@@ -6,6 +6,12 @@
 
 **这是纯原生 Android 应用**——Java + Android 原生控件 + SQLite，没有 WebView，没有一行 HTML/JS。
 
+## 下载
+
+已构建的 APK：[Releases](https://github.com/huangyc88186687/mood-calendar-android/releases/latest)
+
+也可以 clone 后自行构建，见下方「构建」。
+
 ## 功能
 
 - **快速记录**：5 档情绪 + 10 个常见标签 + 一句话备注，支持补记历史日期
