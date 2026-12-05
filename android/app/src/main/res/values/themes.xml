@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 窗口底色与玻璃背景顶部同色，避免启动白闪割裂画面 -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowBackground">@color/glass_bg</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@color/glass_bg</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">@color/glass_accent</item>
     </style>
 </resources>

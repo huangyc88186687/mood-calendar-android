@@ -5,11 +5,11 @@ import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.DatePicker;
@@ -36,8 +36,8 @@ public class MainActivity extends Activity {
 
     private int selectedMood = 0;
     private List<String> selectedTags = new ArrayList<>();
-    private Button[] moodBtns = new Button[5];
-    private CheckBox[] tagBoxes = new CheckBox[10];
+    private TextView[] moodBtns = new TextView[5];
+    private TextView[] tagBoxes = new TextView[10];
     private EditText noteEdit, dateEdit;
     private TextView savedTip;
 
@@ -53,7 +53,8 @@ public class MainActivity extends Activity {
     private LinearLayout historyList;
 
     private LinearLayout[] pages = new LinearLayout[4];
-    private Button[] tabs = new Button[4];
+    private TextView[] tabs = new TextView[4];
+    private GlassBackdrop backdrop;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -61,28 +62,41 @@ public class MainActivity extends Activity {
         Calendar now = Calendar.getInstance();
         calYear = statYear = now.get(Calendar.YEAR);
         calMonth = statMonth = now.get(Calendar.MONTH);
+        Ui.applySystemBars(this);
 
         LinearLayout root = Ui.vert(this);
-        root.setBackgroundColor(Ui.BG);
+        // 流体背景：玻璃必须背后有色可透，否则半透明白块会显得脏
+        backdrop = new GlassBackdrop(this);
+        root.setBackground(backdrop);
+
         LinearLayout header = Ui.vert(this);
-        header.setPadding(32, 40, 32, 20);
-        TextView title = Ui.tv(this, "情绪日历", 26, Ui.TEXT);
-        title.setTypeface(null, Typeface.BOLD);
-        header.addView(title);
-        header.addView(Ui.tv(this, "每天记一句，月底看看自己被什么消耗、又被什么治愈。", 14, Ui.MUTED));
+        header.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 20), 0);
+        header.addView(Ui.pageTitle(this, "情绪日历"));
+        TextView subTitle = Ui.tv(this,
+                "每天记一句，月底看看自己被什么消耗、又被什么治愈。", 13, Ui.MUTED);
+        subTitle.setPadding(0, Ui.dp(this, 5), 0, 0);
+        header.addView(subTitle);
         root.addView(header);
 
-        LinearLayout tabBar = Ui.horiz(this);
-        tabBar.setPadding(24, 0, 24, 12);
-        String[] tabNames = {"今日记录","情绪日历","月度分析","全部记录"};
+        LinearLayout tabBar = Ui.segmentBar(this);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        barLp.setMargins(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 6));
+        tabBar.setLayoutParams(barLp);
+        String[] tabNames = {"今日记录", "情绪日历", "月度分析", "全部记录"};
         for (int i = 0; i < 4; i++) {
             final int idx = i;
-            Button t = Ui.btn(this, tabNames[i], i == 0);
+            TextView t = Ui.tv(this, tabNames[i], 12.5f, Ui.MUTED);
+            t.setGravity(Gravity.CENTER);
+            t.setMinHeight(Ui.dp(this, 38));
+            t.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
+            t.setClickable(true);
+            t.setFocusable(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            lp.setMargins(4, 0, 4, 0);
+            lp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
             t.setLayoutParams(lp);
-            t.setTextSize(12);
+            Ui.styleTab(this, t, i == 0);
             t.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { switchPage(idx); }
             });
@@ -114,29 +128,34 @@ public class MainActivity extends Activity {
     private void switchPage(int idx) {
         for (int i = 0; i < 4; i++) {
             pages[i].setVisibility(i == idx ? View.VISIBLE : View.GONE);
-            Button b = tabs[i];
-            b.setTextColor(i == idx ? Color.WHITE : Ui.TEXT);
-            android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-            gd.setColor(i == idx ? Ui.PRIMARY : Color.WHITE);
-            gd.setCornerRadius(12);
-            gd.setStroke(1, i == idx ? Ui.PRIMARY : Ui.BORDER);
-            b.setBackground(gd);
+            Ui.styleTab(this, tabs[i], i == idx);
         }
         if (idx == 1) renderCalendar();
         if (idx == 2) renderStats();
         if (idx == 3) renderHistory();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (backdrop != null) backdrop.start();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        if (backdrop != null) backdrop.stop();
+    }
+
     private LinearLayout buildRecordPage() {
         ScrollView sv = new ScrollView(this);
+        sv.setClipToPadding(false);
         LinearLayout p = Ui.vert(this);
-        p.setPadding(24, 8, 24, 24);
+        p.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 24));
 
         LinearLayout card = Ui.card(this);
         card.addView(Ui.h2(this, "今天感觉怎么样？"));
         card.addView(Ui.hint(this, "记下来就好，不用写长。数据只存这台设备。"));
 
-        dateEdit = new EditText(this);
+        dateEdit = Ui.input(this, "日期", 1);
         dateEdit.setText(today());
         dateEdit.setFocusable(false);
         dateEdit.setOnClickListener(new View.OnClickListener() {
@@ -144,21 +163,22 @@ public class MainActivity extends Activity {
         });
         card.addView(dateEdit);
 
-        card.addView(Ui.tv(this, "选择心情", 14, Ui.MUTED));
+        card.addView(Ui.label(this, "选择心情"));
         LinearLayout moodRow = Ui.horiz(this);
         for (int i = 0; i < 5; i++) {
             final int m = i + 1;
-            Button b = Ui.btn(this, EMJ[m] + "\n" + MNAME[m], false);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 150, 1);
-            lp.setMargins(i == 0 ? 0 : 6, 0, i == 4 ? 0 : 6, 0);
+            TextView b = Ui.tv(this, EMJ[m] + "\n" + MNAME[m], 13, Ui.TEXT_SUB);
+            b.setGravity(Gravity.CENTER);
+            b.setClickable(true);
+            b.setFocusable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 68), 1);
+            lp.setMargins(i == 0 ? 0 : Ui.dp(this, 3), 0, i == 4 ? 0 : Ui.dp(this, 3), 0);
             b.setLayoutParams(lp);
-            b.setTextSize(13);
+            Ui.styleMoodChip(this, b, m, false);
             b.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     selectedMood = m;
-                    for (int j = 0; j < 5; j++) {
-                        moodBtns[j].setTextColor(j == m - 1 ? Ui.PRIMARY : Ui.TEXT);
-                    }
+                    refreshMoodChips();
                 }
             });
             moodBtns[i] = b;
@@ -166,41 +186,45 @@ public class MainActivity extends Activity {
         }
         card.addView(moodRow);
 
-        card.addView(Ui.tv(this, "是什么影响了你？（可多选）", 14, Ui.MUTED));
-        final LinearLayout tagRow1 = Ui.horiz(this), tagRow2 = Ui.horiz(this);
+        card.addView(Ui.label(this, "是什么影响了你？（可多选）"));
+        LinearLayout tagRow1 = Ui.horiz(this), tagRow2 = Ui.horiz(this);
         for (int i = 0; i < 10; i++) {
-            final CheckBox cb = new CheckBox(this);
-            cb.setText(ALL_TAGS[i]);
-            cb.setTextSize(13);
             final int idx = i;
-            cb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                @Override public void onCheckedChanged(CompoundButton b, boolean checked) {
-                    if (checked) selectedTags.add(ALL_TAGS[idx]);
-                    else selectedTags.remove(ALL_TAGS[idx]);
+            TextView chip = Ui.chip(this, ALL_TAGS[i]);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    String tag = ALL_TAGS[idx];
+                    if (selectedTags.contains(tag)) selectedTags.remove(tag);
+                    else selectedTags.add(tag);
+                    Ui.styleChip(MainActivity.this, (TextView) v, selectedTags.contains(tag));
                 }
             });
-            tagBoxes[i] = cb;
+            tagBoxes[i] = chip;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            cb.setLayoutParams(lp);
-            if (i < 5) tagRow1.addView(cb); else tagRow2.addView(cb);
+            lp.setMargins(Ui.dp(this, 2), Ui.dp(this, 3), Ui.dp(this, 2), Ui.dp(this, 3));
+            chip.setLayoutParams(lp);
+            if (i < 5) tagRow1.addView(chip); else tagRow2.addView(chip);
         }
         card.addView(tagRow1);
         card.addView(tagRow2);
 
-        noteEdit = new EditText(this);
-        noteEdit.setHint("今天发生了什么？一句话就够。");
-        noteEdit.setMinLines(2);
+        card.addView(Ui.label(this, "备注"));
+        noteEdit = Ui.input(this, "今天发生了什么？一句话就够。", 2);
         card.addView(noteEdit);
 
         LinearLayout btnRow = Ui.horiz(this);
-        Button save = Ui.btn(this, "保存记录", true);
+        btnRow.setPadding(0, Ui.dp(this, 14), 0, 0);
+        TextView save = Ui.btn(this, "保存记录", true);
+        save.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { saveRecord(); }
         });
         btnRow.addView(save);
-        savedTip = Ui.tv(this, "", 13, MCOLOR[4]);
-        savedTip.setPadding(20, 0, 0, 0);
+        savedTip = Ui.tv(this, "", 13, Ui.MOOD[4]);
+        savedTip.setPadding(Ui.dp(this, 14), 0, 0, 0);
+        savedTip.setGravity(Gravity.CENTER_VERTICAL);
         btnRow.addView(savedTip);
         card.addView(btnRow);
         p.addView(card);
@@ -210,6 +234,13 @@ public class MainActivity extends Activity {
         wrapper.addView(sv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         return wrapper;
+    }
+
+    /** 心情块选中态：选中填情绪色，其余回落到白玻璃 */
+    private void refreshMoodChips() {
+        for (int j = 0; j < 5; j++) {
+            Ui.styleMoodChip(this, moodBtns[j], j + 1, j + 1 == selectedMood);
+        }
     }
 
     private void pickDate(final EditText target) {
@@ -234,10 +265,10 @@ public class MainActivity extends Activity {
         DbHelper.Record r = db.get(date);
         selectedMood = r == null ? 0 : r.mood;
         selectedTags = r == null ? new ArrayList<String>() : new ArrayList<>(r.tags);
-        for (int i = 0; i < 5; i++) {
-            moodBtns[i].setTextColor(i == selectedMood - 1 ? Ui.PRIMARY : Ui.TEXT);
+        refreshMoodChips();
+        for (int i = 0; i < 10; i++) {
+            Ui.styleChip(this, tagBoxes[i], selectedTags.contains(ALL_TAGS[i]));
         }
-        for (int i = 0; i < 10; i++) tagBoxes[i].setChecked(selectedTags.contains(ALL_TAGS[i]));
         noteEdit.setText(r == null || r.note == null ? "" : r.note);
         dateEdit.setText(date);
     }
@@ -257,7 +288,7 @@ public class MainActivity extends Activity {
     private LinearLayout buildCalendarPage() {
         ScrollView sv = new ScrollView(this);
         LinearLayout p = Ui.vert(this);
-        p.setPadding(24, 8, 24, 24);
+        p.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 24));
         LinearLayout card = Ui.card(this);
 
         LinearLayout head = Ui.horiz(this);
@@ -266,9 +297,9 @@ public class MainActivity extends Activity {
         calTitle.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         head.addView(calTitle);
-        Button prev = Ui.btn(this, "‹", false);
-        Button now = Ui.btn(this, "今", false);
-        Button next = Ui.btn(this, "›", false);
+        TextView prev = navBtn("‹");
+        TextView now = navBtn("今");
+        TextView next = navBtn("›");
         prev.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderCalendar(); }
         });
@@ -289,10 +320,10 @@ public class MainActivity extends Activity {
 
         LinearLayout legend = Ui.horiz(this);
         legend.setGravity(Gravity.CENTER);
-        String[] names = {"很糟","不太好","一般","不错","很好"};
+        String[] names = {"很糟", "不太好", "一般", "不错", "很好"};
         for (int i = 0; i < 5; i++) {
-            TextView t = Ui.tv(this, "■ " + names[i], 11, MCOLOR[i + 1]);
-            t.setPadding(10, 8, 10, 0);
+            TextView t = Ui.tv(this, "● " + names[i], 11, Ui.MOOD[i]);
+            t.setPadding(Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6), 0);
             legend.addView(t);
         }
         card.addView(legend);
@@ -318,7 +349,7 @@ public class MainActivity extends Activity {
     private LinearLayout buildStatsPage() {
         ScrollView sv = new ScrollView(this);
         LinearLayout p = Ui.vert(this);
-        p.setPadding(24, 8, 24, 24);
+        p.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 24));
         LinearLayout card = Ui.card(this);
         LinearLayout head = Ui.horiz(this);
         statTitle = Ui.tv(this, "", 18, Ui.TEXT);
@@ -326,8 +357,8 @@ public class MainActivity extends Activity {
         statTitle.setLayoutParams(new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         head.addView(statTitle);
-        Button prev = Ui.btn(this, "‹", false);
-        Button next = Ui.btn(this, "›", false);
+        TextView prev = navBtn("‹");
+        TextView next = navBtn("›");
         prev.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { statMonth--; if (statMonth < 0) { statMonth = 11; statYear--; } renderStats(); }
         });
@@ -341,7 +372,7 @@ public class MainActivity extends Activity {
         card.addView(statContent);
         trendView = new TrendView(this);
         trendView.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 260));
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 210)));
         card.addView(trendView);
         p.addView(card);
         sv.addView(p);
@@ -373,12 +404,20 @@ public class MainActivity extends Activity {
         for (int m = 5; m >= 1; m--) {
             int pct = counts[m] * 100 / rs.size();
             LinearLayout row = Ui.horiz(this);
-            row.addView(Ui.tv(this, EMJ[m] + " " + MNAME[m], 13, Ui.TEXT));
-            android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            bar.setMax(100); bar.setProgress(pct);
-            bar.setLayoutParams(new LinearLayout.LayoutParams(0, 18, 1));
-            row.addView(bar);
-            row.addView(Ui.tv(this, String.valueOf(counts[m]), 12, Ui.MUTED));
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
+            TextView name = Ui.tv(this, EMJ[m] + " " + MNAME[m], 13, Ui.TEXT);
+            name.setWidth(Ui.dp(this, 86));
+            row.addView(name);
+            LinearLayout bar = Ui.progressBar(this, pct, Ui.MOOD[m - 1]);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    0, Ui.dp(this, 6), 1);
+            blp.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 8), 0);
+            row.addView(bar, blp);
+            TextView count = Ui.tv(this, String.valueOf(counts[m]), 12, Ui.MUTED);
+            count.setWidth(Ui.dp(this, 24));
+            count.setGravity(Gravity.END);
+            row.addView(count);
             statContent.addView(row);
         }
 
@@ -395,7 +434,7 @@ public class MainActivity extends Activity {
                 sb.append(entries.get(i).getKey()).append(" ").append(entries.get(i).getValue()).append("次");
             }
             TextView tv = Ui.tv(this, sb.toString(), 13, Ui.MUTED);
-            tv.setPadding(0, 12, 0, 0);
+            tv.setPadding(0, Ui.dp(this, 12), 0, 0);
             statContent.addView(tv);
         }
         trendView.setData(rs);
@@ -404,7 +443,7 @@ public class MainActivity extends Activity {
     private LinearLayout buildHistoryPage() {
         ScrollView sv = new ScrollView(this);
         LinearLayout p = Ui.vert(this);
-        p.setPadding(24, 8, 24, 24);
+        p.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 24));
         LinearLayout card = Ui.card(this);
         card.addView(Ui.h2(this, "全部记录"));
         card.addView(Ui.hint(this, "点日期可跳到那天修改，删除不可恢复。"));
@@ -427,23 +466,40 @@ public class MainActivity extends Activity {
         }
         for (final DbHelper.Record r : rs) {
             LinearLayout item = Ui.horiz(this);
-            item.setPadding(0, 18, 0, 18);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 14));
+
+            // 左侧色点直接标出情绪强弱，扫一眼就能看出趋势
+            android.view.View dot = new android.view.View(this);
+            GradientDrawable dotBg = new GradientDrawable();
+            dotBg.setShape(GradientDrawable.OVAL);
+            dotBg.setColor(Ui.MOOD[r.mood - 1]);
+            dot.setBackground(dotBg);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    Ui.dp(this, 8), Ui.dp(this, 8));
+            dlp.setMargins(0, 0, Ui.dp(this, 10), 0);
+            item.addView(dot, dlp);
+
             TextView date = Ui.tv(this, r.date.substring(5), 12, Ui.MUTED);
-            date.setWidth(100);
+            date.setWidth(Ui.dp(this, 42));
             date.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { loadDate(r.date); switchPage(0); }
             });
             item.addView(date);
-            item.addView(Ui.tv(this, EMJ[r.mood], 22, Ui.TEXT));
+
             LinearLayout body = Ui.vert(this);
             StringBuilder tags = new StringBuilder();
-            for (String t : r.tags) { if (tags.length() > 0) tags.append(" "); tags.append(t); }
-            if (tags.length() > 0) body.addView(Ui.tv(this, tags.toString(), 11, Ui.MUTED));
+            for (String t : r.tags) { if (tags.length() > 0) tags.append("  "); tags.append(t); }
             body.addView(Ui.tv(this, r.note == null || r.note.isEmpty() ? "（无文字）" : r.note, 14, Ui.TEXT));
+            if (tags.length() > 0) body.addView(Ui.tv(this, tags.toString(), 11, Ui.MUTED));
             body.setLayoutParams(new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             item.addView(body);
-            Button del = Ui.btn(this, "×", false);
+
+            TextView del = Ui.btnQuiet(this, "×");
+            del.setTextSize(15);
+            del.setPadding(0, 0, 0, 0);
+            del.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)));
             del.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     new AlertDialog.Builder(MainActivity.this).setTitle("删除记录")
@@ -459,10 +515,23 @@ public class MainActivity extends Activity {
             item.addView(del);
             historyList.addView(item);
             android.view.View sep = new android.view.View(this);
-            sep.setBackgroundColor(Ui.BORDER);
+            sep.setBackgroundColor(0x1F5B4AD8);
             sep.setLayoutParams(new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 1));
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 1))));
             historyList.addView(sep);
         }
+    }
+
+    /** 上一月/下一月的方形图标按钮 */
+    private TextView navBtn(String label) {
+        TextView b = Ui.btnQuiet(this, label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 38), Ui.dp(this, 38));
+        lp.setMargins(Ui.dp(this, 4), 0, 0, 0);
+        b.setLayoutParams(lp);
+        b.setMinHeight(0);
+        b.setPadding(0, 0, Ui.dp(this, 2), 0);
+        b.setTextSize(15);
+        return b;
     }
 }
