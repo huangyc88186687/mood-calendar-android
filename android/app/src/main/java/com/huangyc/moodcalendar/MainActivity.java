@@ -49,6 +49,9 @@ public class MainActivity extends Activity {
     private TextView statTitle;
     private LinearLayout statContent;
     private TrendView trendView;
+    private YearHeatmapView yearView;
+    private WeekdayBarView weekdayView;
+    private LinearLayout impactBox;
 
     private LinearLayout historyList;
 
@@ -374,7 +377,29 @@ public class MainActivity extends Activity {
         trendView.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 210)));
         card.addView(trendView);
+
+        impactBox = Ui.vert(this);
+        card.addView(impactBox);
         p.addView(card);
+
+        LinearLayout yearCard = Ui.card(this);
+        yearCard.addView(Ui.h2(this, "年度热力图"));
+        yearCard.addView(Ui.hint(this, "一年 365 天铺开，颜色越沉表示当天情绪越好，浅灰是没记录的日子。高亮一行是当前查看的月份。"));
+        yearView = new YearHeatmapView(this);
+        yearView.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        yearCard.addView(yearView);
+        p.addView(yearCard);
+
+        LinearLayout weekCard = Ui.card(this);
+        weekCard.addView(Ui.h2(this, "一周里的规律"));
+        weekCard.addView(Ui.hint(this, "按星期几统计全年平均分。周末是不是真的更轻松，看这里。"));
+        weekdayView = new WeekdayBarView(this);
+        weekdayView.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 170)));
+        weekCard.addView(weekdayView);
+        p.addView(weekCard);
+
         sv.addView(p);
         LinearLayout wrapper = Ui.vert(this);
         wrapper.addView(sv, new LinearLayout.LayoutParams(
@@ -385,6 +410,15 @@ public class MainActivity extends Activity {
     private void renderStats() {
         statTitle.setText(statYear + "年" + (statMonth + 1) + "月 分析");
         statContent.removeAllViews();
+        impactBox.removeAllViews();
+
+        // 年度数据同时喂给热力图和星期分布，两处都按整年统计，避免只看一个月得出的结论失真
+        List<DbHelper.Record> yearRecords = db.year(statYear);
+        java.util.Map<String, Integer> byDate = new java.util.HashMap<>();
+        for (DbHelper.Record r : yearRecords) byDate.put(r.date, r.mood);
+        yearView.setData(statYear, statMonth, byDate);
+        fillWeekday(yearRecords);
+
         List<DbHelper.Record> rs = db.month(statYear, statMonth);
         if (rs.isEmpty()) {
             statContent.addView(Ui.tv(this, "这个月还没有记录\n记几天就能看到规律了", 14, Ui.MUTED));
@@ -393,13 +427,19 @@ public class MainActivity extends Activity {
         }
         int[] counts = new int[6];
         java.util.Map<String, Integer> tagCount = new java.util.HashMap<>();
+        java.util.Map<String, Integer> tagSum = new java.util.HashMap<>();
         int total = 0;
         for (DbHelper.Record r : rs) {
             counts[r.mood]++; total += r.mood;
-            for (String t : r.tags) tagCount.put(t, (tagCount.get(t) == null ? 0 : tagCount.get(t)) + 1);
+            for (String t : r.tags) {
+                tagCount.put(t, (tagCount.get(t) == null ? 0 : tagCount.get(t)) + 1);
+                tagSum.put(t, (tagSum.get(t) == null ? 0 : tagSum.get(t)) + r.mood);
+            }
         }
         double avg = (double) total / rs.size();
-        statContent.addView(Ui.tv(this, "本月 " + rs.size() + " 天 · 平均 " + String.format("%.1f", avg) + " 分", 16, Ui.TEXT));
+        int streak = longestStreak(rs);
+        statContent.addView(Ui.tv(this, "本月 " + rs.size() + " 天 · 平均 "
+                + String.format("%.1f", avg) + " 分 · 最长连续 " + streak + " 天", 16, Ui.TEXT));
 
         for (int m = 5; m >= 1; m--) {
             int pct = counts[m] * 100 / rs.size();
@@ -422,20 +462,41 @@ public class MainActivity extends Activity {
         }
 
         if (!tagCount.isEmpty()) {
-            List<java.util.Map.Entry<String, Integer>> entries = new ArrayList<>(tagCount.entrySet());
-            java.util.Collections.sort(entries, new java.util.Comparator<java.util.Map.Entry<String, Integer>>() {
-                @Override public int compare(java.util.Map.Entry<String, Integer> a, java.util.Map.Entry<String, Integer> b) {
-                    return b.getValue() - a.getValue();
+            // 以本月平均分为中线：次数只说明出现了多少，平均分才说明它把情绪往哪边推
+            final java.util.Map<String, Double> tagAvg = new java.util.HashMap<>();
+            for (java.util.Map.Entry<String, Integer> e : tagCount.entrySet()) {
+                tagAvg.put(e.getKey(), tagSum.get(e.getKey()) / (double) e.getValue());
+            }
+            List<String> picked = new ArrayList<>(tagCount.keySet());
+            java.util.Collections.sort(picked, new java.util.Comparator<String>() {
+                @Override public int compare(String a, String b) {
+                    double da = Math.abs(tagAvg.get(a) - avg);
+                    double db = Math.abs(tagAvg.get(b) - avg);
+                    if (Math.abs(da - db) > 0.05) return da > db ? -1 : 1;
+                    return tagCount.get(b) - tagCount.get(a);
                 }
             });
-            StringBuilder sb = new StringBuilder("触发因素：");
-            for (int i = 0; i < Math.min(5, entries.size()); i++) {
-                if (i > 0) sb.append("  ");
-                sb.append(entries.get(i).getKey()).append(" ").append(entries.get(i).getValue()).append("次");
+
+            impactBox.addView(Ui.label(this, "什么在影响你"));
+            int n = Math.min(5, picked.size());
+            String[] tags = new String[n];
+            int[] cnt = new int[n];
+            double[] av = new double[n];
+            for (int i = 0; i < n; i++) {
+                String t = picked.get(i);
+                tags[i] = t;
+                cnt[i] = tagCount.get(t);
+                av[i] = tagAvg.get(t);
             }
-            TextView tv = Ui.tv(this, sb.toString(), 13, Ui.MUTED);
-            tv.setPadding(0, Ui.dp(this, 12), 0, 0);
-            statContent.addView(tv);
+            ImpactBarsView impact = new ImpactBarsView(this);
+            impact.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            impact.setData(tags, cnt, av, avg);
+            impactBox.addView(impact);
+
+            TextView legend = Ui.tv(this, "向右比平均好，向左比平均差。", 11, Ui.MUTED);
+            legend.setPadding(0, Ui.dp(this, 8), 0, 0);
+            impactBox.addView(legend);
         }
         trendView.setData(rs);
     }
@@ -533,5 +594,57 @@ public class MainActivity extends Activity {
         b.setPadding(0, 0, Ui.dp(this, 2), 0);
         b.setTextSize(15);
         return b;
+    }
+
+    /** 星期分布：按自然周一到周日统计全年平均值 */
+    private void fillWeekday(List<DbHelper.Record> yearRecords) {
+        double[] sum = new double[7];
+        int[] cnt = new int[7];
+        Calendar cal = Calendar.getInstance(Locale.CHINA);
+        for (DbHelper.Record r : yearRecords) {
+            int[] ymd = parseYmd(r.date);
+            if (ymd == null) continue;
+            cal.clear();
+            cal.set(ymd[0], ymd[1] - 1, ymd[2], 12, 0, 0);
+            int idx = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+            sum[idx] += r.mood;
+            cnt[idx]++;
+        }
+        double[] avg = new double[7];
+        for (int i = 0; i < 7; i++) avg[i] = cnt[i] == 0 ? 0 : sum[i] / cnt[i];
+        weekdayView.setData(avg, cnt);
+    }
+
+    /** 本月最长连续记录天数：断一天就重新计数 */
+    private int longestStreak(List<DbHelper.Record> rs) {
+        if (rs.size() < 2) return rs.size();
+        int best = 1, cur = 1;
+        for (int i = 1; i < rs.size(); i++) {
+            long prev = dayNo(rs.get(i - 1).date);
+            long now = dayNo(rs.get(i).date);
+            cur = (now - prev == 1) ? cur + 1 : 1;
+            if (cur > best) best = cur;
+        }
+        return best;
+    }
+
+    private static long dayNo(String date) {
+        int[] ymd = parseYmd(date);
+        if (ymd == null) return -1;
+        Calendar c = Calendar.getInstance(Locale.CHINA);
+        c.clear();
+        c.set(ymd[0], ymd[1] - 1, ymd[2], 12, 0, 0);
+        return c.getTimeInMillis() / 86400000L;
+    }
+
+    private static int[] parseYmd(String s) {
+        if (s == null || s.length() < 10) return null;
+        try {
+            return new int[]{Integer.parseInt(s.substring(0, 4)),
+                    Integer.parseInt(s.substring(5, 7)),
+                    Integer.parseInt(s.substring(8, 10))};
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

@@ -43,6 +43,15 @@ public class DbHelper extends SQLiteOpenHelper {
         return list;
     }
 
+    public List<Record> year(int year) {
+        String prefix = String.format("%04d-", year);
+        List<Record> list = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery("SELECT * FROM records WHERE date LIKE ? ORDER BY date", new String[]{prefix + "%"});
+        while (c.moveToNext()) list.add(fromCursor(c));
+        c.close();
+        return list;
+    }
+
     public List<Record> month(int year, int month) {
         String prefix = String.format("%04d-%02d-", year, month + 1);
         List<Record> list = new ArrayList<>();
